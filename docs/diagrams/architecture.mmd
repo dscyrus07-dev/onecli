@@ -1,0 +1,45 @@
+flowchart LR
+    subgraph AgentSide["Agent runtime"]
+        A[AI agent<br/>holds FAKE_KEY]
+    end
+
+    subgraph Gateway["onecli-gateway :10255 (Rust)"]
+        direction TB
+        P[HTTP proxy<br/>plaintext h1]
+        C[CONNECT + MITM<br/>rustls · per-host CA leafs]
+        AUTH[auth<br/>agent token / session JWT]
+        POL[policy_engine<br/>first-match rules<br/>+ deny-by-default]
+        INJ[inject / secret_inject<br/>headers · path · query]
+        TEL[telemetry + summary<br/>bounded · redacted]
+        APP[approval wait/wake]
+    end
+
+    subgraph Data["State"]
+        PG[(Postgres<br/>agents · secrets ciphertext<br/>policy_rules_v2 · approvals)]
+        V[Bitwarden / 1Password<br/>request-time fallback]
+    end
+
+    subgraph Web["apps/web :10254 (Next.js)"]
+        D[Dashboard<br/>agents · secrets · rules · activity]
+        API[packages/api<br/>routes + services]
+    end
+
+    UP[Upstream APIs<br/>OpenAI · Anthropic · GitHub<br/>Gmail · AWS · arbitrary HTTPS]
+
+    A -->|HTTPS_PROXY| P
+    A -->|CONNECT + Proxy-Authorization| C
+    P --> AUTH
+    C --> AUTH
+    AUTH --> POL
+    POL -->|deny| A
+    POL -->|allow| INJ
+    POL --> APP
+    INJ -->|real credential injected| UP
+    C -.tunnels when nothing to inject.-> UP
+    TEL --> PG
+    APP <--> PG
+    POL <--> PG
+    INJ <--> PG
+    INJ <-.->|missing secret| V
+    API <--> PG
+    D --> API

@@ -1,5 +1,23 @@
 # Changelog
 
+## Derivative maintenance entry (2026)
+
+Maintained derivative fork: https://github.com/dscyrus07-dev/onecli
+(upstream `onecli/onecli` via `divyanshu-iitian/onecli`, forked at `3912c74`).
+Entries below this line are the unchanged upstream history.
+
+### Bug Fixes (derivative)
+
+* **gateway/policy:** `is_llm_host` matched LLM provider domains by substring, so lookalike hosts (`openai.com.evil.tld`, `evilopenai.com`) escaped deny-by-default enforcement; now matches on domain-label boundaries
+* **gateway/auth:** `validate_oauth` disabled JWT `exp` validation — expired NextAuth session tokens authenticated indefinitely; expiry is now enforced when the claim is present
+* **gateway/inject:** `apply_set_param` replaced only the first duplicate query parameter, leaking the placeholder value to servers that read the last occurrence; all occurrences are now replaced
+* **gateway/inject:** `extract_agent_token` required a case-sensitive `Basic` scheme; RFC 7235/7617 schemes are case-insensitive
+
+### Added (derivative)
+
+* regression tests for all four fixes (7 tests)
+* `docs/technical-audit.md`, `docs/system-design.md`, `docs/MRD.md`, `docs/PRD.md`, `docs/diagrams/*.mmd`
+
 ## [1.42.0](https://github.com/onecli/onecli/compare/v1.41.0...v1.42.0) (2026-07-23)
 
 

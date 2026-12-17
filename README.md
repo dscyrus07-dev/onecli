@@ -54,7 +54,7 @@ curl -fsSL https://onecli.sh/install | sh
 Or, if you prefer to run it manually:
 
 ```bash
-git clone https://github.com/onecli/onecli.git
+git clone https://github.com/dscyrus07-dev/onecli.git
 cd onecli
 docker compose -f docker/docker-compose.yml up -d --wait
 ```
@@ -142,3 +142,10 @@ We welcome contributions! Please read our [Contributing Guide](CONTRIBUTING.md) 
 ## License
 
 [Apache-2.0](LICENSE)
+
+This repository is a maintained derivative of [OneCLI](https://github.com/onecli/onecli)
+(forked via `divyanshu-iitian/onecli` at `3912c74`), published for portfolio
+purposes by [dscyrus07-dev](https://github.com/dscyrus07-dev). Modifications are
+marked in the changed source files and recorded in `CHANGELOG.md` and
+[`docs/technical-audit.md`](docs/technical-audit.md). Original copyright and
+license notices are retained.

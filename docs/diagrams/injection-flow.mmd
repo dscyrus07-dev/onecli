@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    participant AG as Agent
+    participant GW as Gateway :10255
+    participant DB as Postgres
+    participant VLT as Vault (fallback)
+    participant UP as Upstream API
+
+    AG->>GW: CONNECT api.example.com:443<br/>Proxy-Authorization: Basic base64(token:)
+    GW->>DB: resolve agent token → project context
+    DB-->>GW: agent, project, available_apps
+    alt interception useful
+        GW->>GW: mint leaf cert for host (install CA)
+        GW-->>AG: TLS established (agent trusts CA)
+    else nothing to inject/observe
+        GW-->>AG: 200 — raw tunnel
+    end
+
+    AG->>GW: GET /v1/x?api_key=FAKE_KEY
+    GW->>GW: default interceptions? → maybe synthetic 200
+    GW->>GW: app_availability_block(policy_host)
+    GW->>DB: policy_engine.evaluate (v2) / legacy rules
+    Note over GW: deny-by-default when injections exist,<br/>LLM hosts carved via label-boundary match
+    GW->>DB: fetch secret (AES-256-GCM ciphertext)
+    DB-->>GW: ciphertext
+    alt secret missing locally
+        GW->>VLT: request-time resolve
+        VLT-->>GW: credential
+    end
+    GW->>GW: decrypt + apply_injections<br/>(header / path / all query params)
+    GW->>UP: GET /v1/x?api_key=REAL_KEY
+    UP-->>GW: response
+    GW-->>AG: response
+    GW->>DB: telemetry (redacted, bounded)

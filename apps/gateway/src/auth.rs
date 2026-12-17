@@ -187,15 +187,11 @@ async fn validate_oauth(pool: &PgPool, headers: &HeaderMap) -> Result<String, Au
         AuthError("server misconfigured".to_string())
     })?;
 
-    // 3. Decode JWT (HS256)
-    let mut validation = Validation::new(Algorithm::HS256);
-    validation.required_spec_claims.clear();
-    validation.validate_exp = false;
-
+    // 3. Decode JWT (HS256).
     let token_data = decode::<SessionClaims>(
         token,
         &DecodingKey::from_secret(secret.as_bytes()),
-        &validation,
+        &session_validation(),
     )
     .map_err(|e| {
         warn!(error = %e, "oauth auth: JWT decode failed");
@@ -217,6 +213,15 @@ async fn validate_oauth(pool: &PgPool, headers: &HeaderMap) -> Result<String, Au
         })?;
 
     Ok(user.id)
+}
+
+/// JWT validation for NextAuth session cookies. `exp` is optional (NextAuth
+/// may omit it), but when a token carries it a past expiry must not
+/// authenticate — so `validate_exp` stays enabled while `exp` is not required.
+fn session_validation() -> Validation {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.required_spec_claims.clear();
+    validation
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -258,5 +263,61 @@ mod tests {
     #[test]
     fn parse_cookie_empty() {
         assert_eq!(parse_cookie("", "authjs.session-token"), None);
+    }
+
+    // ── session_validation ──────────────────────────────────────────────
+
+    fn mint(claims: &serde_json::Value) -> String {
+        jsonwebtoken::encode(
+            &jsonwebtoken::Header::new(Algorithm::HS256),
+            claims,
+            &jsonwebtoken::EncodingKey::from_secret(b"test-secret"),
+        )
+        .expect("encode test jwt")
+    }
+
+    fn validate(token: &str) -> Result<SessionClaims, jsonwebtoken::errors::Error> {
+        decode::<SessionClaims>(
+            token,
+            &DecodingKey::from_secret(b"test-secret"),
+            &session_validation(),
+        )
+        .map(|d| d.claims)
+    }
+
+    #[test]
+    fn session_jwt_valid_is_accepted() {
+        let exp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3600;
+        let token = mint(&serde_json::json!({"sub": "user-1", "exp": exp}));
+        assert_eq!(validate(&token).expect("valid jwt").sub, "user-1");
+    }
+
+    #[test]
+    fn session_jwt_expired_is_rejected() {
+        // 2001-09-09 — long past: a stolen stale cookie must not authenticate.
+        let token = mint(&serde_json::json!({"sub": "user-1", "exp": 1_000_000_000_i64}));
+        assert!(validate(&token).is_err());
+    }
+
+    #[test]
+    fn session_jwt_without_exp_is_accepted() {
+        // NextAuth may omit exp entirely; absence alone must not fail auth.
+        let token = mint(&serde_json::json!({"sub": "user-1"}));
+        assert_eq!(validate(&token).expect("no-exp jwt").sub, "user-1");
+    }
+
+    #[test]
+    fn session_jwt_wrong_secret_is_rejected() {
+        let token = mint(&serde_json::json!({"sub": "user-1"}));
+        let result = decode::<SessionClaims>(
+            &token,
+            &DecodingKey::from_secret(b"other-secret"),
+            &session_validation(),
+        );
+        assert!(result.is_err());
     }
 }

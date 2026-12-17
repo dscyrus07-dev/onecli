@@ -262,18 +262,30 @@ fn is_git_push_discovery(path: &str) -> bool {
     base.ends_with("/info/refs") && query.split('&').any(|p| p == "service=git-receive-pack")
 }
 
+/// Known LLM provider apex domains. Matched at label boundaries only —
+/// a substring test would let `evilopenai.com` or `openai.com.evil.example`
+/// escape deny-by-default policy.
+const LLM_HOST_SUFFIXES: &[&str] = &[
+    "anthropic.com",
+    "openai.com",
+    "chatgpt.com",
+    "deepseek.com",
+    "groq.com",
+    "openrouter.ai",
+    "moonshot.cn",
+    "generativelanguage.googleapis.com",
+];
+
 /// Returns true if the host belongs to a known LLM provider.
 /// LLM traffic bypasses deny-by-default policy and is always logged.
+///
+/// Matching is done on domain-label boundaries: the host must equal a listed
+/// domain or be a subdomain of it (`api.openai.com`), not merely contain it.
 pub(crate) fn is_llm_host(host: &str) -> bool {
     let h = host.split(':').next().unwrap_or(host);
-    h.contains("anthropic.com")
-        || h.contains("openai.com")
-        || h.contains("chatgpt.com")
-        || h.contains("deepseek.com")
-        || h.contains("groq.com")
-        || h.contains("openrouter.ai")
-        || h.contains("moonshot.cn")
-        || h.contains("generativelanguage.googleapis.com")
+    LLM_HOST_SUFFIXES
+        .iter()
+        .any(|d| h == *d || h.strip_suffix(d).is_some_and(|pre| pre.ends_with('.')))
 }
 
 /// Check if a request should be blocked by any policy rule (sync, block-only).
@@ -410,6 +422,29 @@ mod tests {
         ];
         assert!(!is_blocked("POST", "/safe/path", None, &rules));
         assert!(is_blocked("POST", "/danger/path", None, &rules));
+    }
+
+    // ── is_llm_host tests ────────────────────────────────────────────────
+
+    #[test]
+    fn llm_host_matches_apex_and_subdomains() {
+        assert!(is_llm_host("openai.com"));
+        assert!(is_llm_host("api.openai.com"));
+        assert!(is_llm_host("api.openai.com:443"));
+        assert!(is_llm_host("backend-api.chatgpt.com"));
+        assert!(is_llm_host("generativelanguage.googleapis.com"));
+    }
+
+    #[test]
+    fn llm_host_rejects_lookalike_domains() {
+        // Deny-by-default bypass: lookalike names that merely *contain* a
+        // provider domain must not be treated as LLM traffic.
+        assert!(!is_llm_host("evilopenai.com"));
+        assert!(!is_llm_host("notanthropic.com"));
+        assert!(!is_llm_host("openai.com.evil.example"));
+        assert!(!is_llm_host("groq.com.attacker.tld"));
+        assert!(!is_llm_host("example.com"));
+        assert!(!is_llm_host("openrouter.ai2.com"));
     }
 
     // ── Rate limit tests ─────────────────────────────────────────────────

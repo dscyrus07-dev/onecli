@@ -78,10 +78,15 @@ pub(crate) struct InjectionRule {
 // ── Agent token extraction ──────────────────────────────────────────────
 
 /// Extract the agent access token from the `Proxy-Authorization: Basic base64({token}:)` header.
+/// The auth scheme is matched case-insensitively per RFC 7235/7617.
 /// Returns `None` if the header is missing or malformed.
 pub(crate) fn extract_agent_token<T>(req: &Request<T>) -> Option<String> {
     let value = req.headers().get("proxy-authorization")?.to_str().ok()?;
-    let encoded = value.strip_prefix("Basic ")?.trim();
+    let (scheme, encoded) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let encoded = encoded.trim();
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .ok()?;
@@ -210,21 +215,24 @@ fn apply_set_param(request_path: &mut String, name: &str, value: &str) {
                     String::with_capacity(query_start + query.len() + 1 + encoded_pair.len());
                 result.push_str(&request_path[..query_start]);
 
-                let mut replaced = false;
+                // Replace every occurrence: leaving a second copy of the same
+                // parameter would send the placeholder value to the upstream
+                // for servers that read the *last* occurrence of a name.
+                let mut found = false;
                 for (i, segment) in query.split('&').enumerate() {
                     if i > 0 {
                         result.push('&');
                     }
                     let seg_name = segment.split_once('=').map_or(segment, |(n, _)| n);
-                    if seg_name == encoded_name && !replaced {
+                    if seg_name == encoded_name {
                         result.push_str(&encoded_pair);
-                        replaced = true;
+                        found = true;
                     } else {
                         result.push_str(segment);
                     }
                 }
 
-                if !replaced {
+                if !found {
                     result.push('&');
                     result.push_str(&encoded_pair);
                 }
@@ -561,6 +569,16 @@ mod tests {
     fn extract_token_wrong_scheme() {
         let req = request_with_proxy_auth(Some("Bearer some_token"));
         assert_eq!(extract_agent_token(&req), None);
+    }
+
+    #[test]
+    fn extract_token_case_insensitive_scheme() {
+        // RFC 7235: authentication scheme names are case-insensitive.
+        let encoded = base64::engine::general_purpose::STANDARD.encode("x:aoc_ci");
+        for scheme in ["basic", "BASIC", "bAsIc"] {
+            let req = request_with_proxy_auth(Some(&format!("{scheme} {encoded}")));
+            assert_eq!(extract_agent_token(&req).as_deref(), Some("aoc_ci"));
+        }
     }
 
     #[test]
@@ -1159,6 +1177,22 @@ mod tests {
         assert!(path.contains("api_key=new-key"));
         assert!(!path.contains("old-key"));
         assert!(path.contains("q=hello"));
+    }
+
+    #[test]
+    fn inject_set_param_replaces_all_duplicate_params() {
+        // A second copy of the same name must not keep the placeholder value:
+        // servers that read the *last* occurrence would otherwise see FAKE.
+        let mut headers = hyper::HeaderMap::new();
+        let mut path = "/v1/search?api_key=fake1&q=x&api_key=fake2".to_string();
+
+        let rules = vec![make_rule("*", vec![set_param("api_key", "real-key")])];
+
+        let count = apply_injections(&mut headers, &mut path, &rules);
+        assert_eq!(count, 1);
+        assert!(!path.contains("fake"));
+        assert_eq!(path.matches("api_key=real-key").count(), 2);
+        assert!(path.contains("q=x"));
     }
 
     #[test]
