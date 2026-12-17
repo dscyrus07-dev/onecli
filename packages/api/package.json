@@ -46,7 +46,7 @@
     "stripe": "^20.4.0",
     "tldts": "^7.4.4",
     "undici": "^8.14.1",
-    "zod": "^4.3.6"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@onecli/eslint-config": "workspace:*",
