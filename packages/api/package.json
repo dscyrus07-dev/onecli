@@ -41,7 +41,7 @@
     "@onecli/db": "workspace:*",
     "hono": "^4.13.16",
     "ioredis": "^5.10.1",
-    "nanoid": "^5.1.9",
+    "nanoid": "^5.1.16",
     "pino": "^10.3.1",
     "stripe": "^20.4.0",
     "tldts": "^7.4.4",
