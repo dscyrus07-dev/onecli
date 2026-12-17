@@ -13,8 +13,20 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Check release token
+        id: token_check
+        env:
+          RELEASE_TOKEN: ${{ secrets.ONECLI_OSS_RELEASE }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::notice::ONECLI_OSS_RELEASE not configured; skipping release-please."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: release-please
         id: release
+        if: steps.token_check.outputs.enabled == 'true'
         uses: googleapis/release-please-action@v4
         with:
           release-type: node
