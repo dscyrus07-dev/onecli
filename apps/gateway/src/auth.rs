@@ -219,6 +219,12 @@ async fn validate_oauth(pool: &PgPool, headers: &HeaderMap) -> Result<String, Au
 /// may omit it), but when a token carries it a past expiry must not
 /// authenticate — so `validate_exp` stays enabled while `exp` is not required.
 fn session_validation() -> Validation {
+    // jsonwebtoken 10 builds both crypto backends; pin `ring` to match the
+    // rustls provider configured in Cargo.toml.
+    static CRYPTO_INIT: std::sync::Once = std::sync::Once::new();
+    CRYPTO_INIT.call_once(|| {
+        let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
+    });
     let mut validation = Validation::new(Algorithm::HS256);
     validation.required_spec_claims.clear();
     validation
