@@ -39,7 +39,7 @@
     "react-dom": "^19.2.0",
     "sonner": "^2.0.7",
     "stripe": "^20.4.0",
-    "zod": "^4.3.6"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@onecli/eslint-config": "workspace:*",
